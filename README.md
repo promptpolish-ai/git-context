@@ -27,6 +27,28 @@ python3 git-context --files -o context.txt
 python3 git-context --dir /path/to/repo
 ```
 
+## JSON output
+
+Use `--json` for structured, machine-readable output:
+
+```bash
+python3 git-context --json
+python3 git-context --json --files --log 5
+python3 git-context --json --output context.json
+```
+
+The JSON object contains `repo_name`, `generated`, `path`, `git` (`branch`,
+`remote`, `working_tree`, `staged_changes`, `unstaged_changes`),
+`recent_commits` (a list of objects with `hash`, `short_hash`, `author`,
+`date`, `subject`), `branches`, `project_structure` (the formatted tree) and,
+when `--files` is passed, `file_contents`. `--depth` and `--log` apply as in
+text mode.
+
+With `--json --output FILE`, the JSON is written to `FILE` and the confirmation
+message goes to stderr, so stdout stays empty and safe to pipe.
+
+Run the integration tests with `python3 -m unittest discover -s tests -v`.
+
 ## Why $2?
 
 Because it saves you 5+ minutes every time you need to give context to an AI coding assistant. After 2-3 uses, it's paid for itself.
