@@ -4,10 +4,12 @@ git-context — Generate AI-friendly context for any git repo.
 Dump project structure, git log, file contents, and branch topology
 in one optimized prompt-ready block.
 
-Usage:  git context [--depth N] [--files] [--log N] [--output file] [--dir <path>]
+Usage:  git context [--json] [--depth N] [--files] [--log N] [--output file] [--dir <path>]
 """
 
 import argparse
+import json
+from urllib.parse import urlsplit
 import os
 import subprocess
 import sys
@@ -128,6 +130,7 @@ def main():
     p.add_argument('--log', type=int, default=20, help='Number of recent commits (default: 20, 0=skip)')
     p.add_argument('--output', '-o', help='Write to file instead of stdout')
     p.add_argument('--dir', default=os.getcwd(), help='Target directory (default: cwd)')
+    p.add_argument('--json', action='store_true', help='Emit structured JSON instead of Markdown')
     args = p.parse_args()
 
     target = os.path.abspath(args.dir)
@@ -136,9 +139,10 @@ def main():
         sys.exit(1)
 
     repo_name = os.path.basename(target)
+    generated = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     sections = []
     sections.append(f"# git-context: {repo_name}")
-    sections.append(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    sections.append(f"Generated: {generated}")
     sections.append(f"Path: {target}")
     sections.append("")
 
@@ -158,7 +162,8 @@ def main():
     sections.append(status)
 
     # Recent commits
-    if args.log > 0:
+    log = ""
+    if args.log > 0 and not args.json:
         log = run(["git", "log", f"--max-count={args.log}", "--oneline", "--graph",
                     "--pretty=format:%h %d %s (%an, %ar)"], target)
         if log:
@@ -177,16 +182,55 @@ def main():
     sections.append(f"```\n{tree_out}\n```")
 
     # File contents
+    contents = ""
     if args.files:
         contents = file_contents(target)
         if contents:
             sections.append("\n## File Contents")
             sections.append(contents)
 
-    output = "\n".join(sections)
+    if args.json:
+        # Keep the existing depth, history and file-size limits. Omit URL credentials.
+        origin = remote
+        if "://" in remote:
+            try:
+                parts = urlsplit(remote)
+                host = parts.netloc.rsplit("@", 1)[-1]
+                origin = parts._replace(netloc=host, query="", fragment="").geturl()
+            except ValueError:
+                origin = None
+        commits = []
+        if args.log > 0:
+            records = run([
+                "git", "log", f"--max-count={args.log}", "--no-show-signature",
+                "--pretty=format:%H%x00%aI%x00%s",
+            ], target)
+            for record in records.split("\n"):
+                fields = record.split("\0", 2)
+                if len(fields) == 3:
+                    commits.append(dict(zip(("hash", "author_date", "subject"), fields)))
+        data = {
+            "repository": repo_name,
+            "path": target,
+            "generated": generated,
+            "git": {
+                "branch": branch,
+                "remote": origin,
+                "staged": has_staged.splitlines(),
+                "unstaged": has_unstaged.splitlines(),
+                "branches": branches.splitlines(),
+                "commits": commits,
+            },
+            "tree": tree_out.splitlines(),
+        }
+        if args.files:
+            data["files"] = contents
+        output = json.dumps(data, ensure_ascii=False, indent=2)
+    else:
+        output = "\n".join(sections)
     
     if args.output:
-        Path(args.output).write_text(output)
+        Path(args.output).write_text(output, encoding="utf-8")
         print(f"✅ Written to {args.output}")
     else:
         print(output)
