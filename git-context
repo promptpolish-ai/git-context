@@ -128,6 +128,7 @@ def main():
     p.add_argument('--log', type=int, default=20, help='Number of recent commits (default: 20, 0=skip)')
     p.add_argument('--output', '-o', help='Write to file instead of stdout')
     p.add_argument('--dir', default=os.getcwd(), help='Target directory (default: cwd)')
+    p.add_argument("--json", action="store_true", help="Emit one structured JSON object instead of Markdown")
     args = p.parse_args()
 
     target = os.path.abspath(args.dir)
@@ -138,7 +139,8 @@ def main():
     repo_name = os.path.basename(target)
     sections = []
     sections.append(f"# git-context: {repo_name}")
-    sections.append(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    generated = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    sections.append(f"Generated: {generated}")
     sections.append(f"Path: {target}")
     sections.append("")
 
@@ -182,6 +184,26 @@ def main():
         if contents:
             sections.append("\n## File Contents")
             sections.append(contents)
+
+    if args.json:
+        import json
+        data = {
+            "repository": repo_name,
+            "generated": generated,
+            "branch": branch,
+            "changes": {"staged": has_staged or "", "unstaged": has_unstaged or ""},
+            "recent_commits": (log or "").splitlines() if args.log > 0 else [],
+            "branches": (branches or "").splitlines(),
+            "tree": tree_out,
+        }
+        if args.files:
+            data["files"] = contents or ""
+        result = json.dumps(data, ensure_ascii=True, indent=2)
+        if args.output:
+            Path(args.output).write_text(result + "\n", encoding="utf-8")
+        else:
+            print(result)
+        return
 
     output = "\n".join(sections)
     
