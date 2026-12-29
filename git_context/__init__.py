@@ -4,10 +4,11 @@ git-context — Generate AI-friendly context for any git repo.
 Dump project structure, git log, file contents, and branch topology
 in one optimized prompt-ready block.
 
-Usage:  git context [--depth N] [--files] [--log N] [--output file] [--dir <path>]
+Usage:  git context [--json] [--depth N] [--files] [--log N] [--output file] [--dir <path>]
 """
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -121,6 +122,36 @@ def fmt_timestamp(ts):
     except:
         return ts[:19]
 
+def json_context(target, args):
+    """Keep Git fields distinct even when subjects contain quotes or separators."""
+    def git(*argv):
+        result = subprocess.run(['git', *argv], cwd=target, capture_output=True,
+                                encoding='utf-8', errors='replace', timeout=10)
+        return result.stdout.rstrip('\n') if result.returncode == 0 else ''
+
+    commits = []
+    if args.log > 0:
+        log = git('log', f'--max-count={args.log}', '--format=%H%x00%an%x00%aI%x00%s')
+        for row in log.split('\n'):
+            if row:
+                commit, author, date, subject = row.split('\0', 3)
+                commits.append(dict(hash=commit, author=author, date=date, subject=subject))
+
+    changes = git('status', '--porcelain=v1', '-z')
+    result = {
+        'repository': os.path.basename(target),
+        'path': target,
+        'branch': git('symbolic-ref', '--short', '-q', 'HEAD') or None,
+        'head': git('rev-parse', '--verify', 'HEAD') or None,
+        'branches': git('branch', '-a', '--format=%(refname:short)').splitlines(),
+        'dirty': bool(changes),
+        'commits': commits,
+        'tree': tree(target, depth=args.depth),
+    }
+    if args.files:
+        result['files'] = file_contents(target)
+    return result
+
 def main():
     p = argparse.ArgumentParser(description='Generate AI-friendly context for a git repo')
     p.add_argument('--depth', type=int, default=4, help='Directory tree depth (default: 4)')
@@ -128,12 +159,21 @@ def main():
     p.add_argument('--log', type=int, default=20, help='Number of recent commits (default: 20, 0=skip)')
     p.add_argument('--output', '-o', help='Write to file instead of stdout')
     p.add_argument('--dir', default=os.getcwd(), help='Target directory (default: cwd)')
+    p.add_argument('--json', action='store_true', help='Write machine-readable JSON')
     args = p.parse_args()
 
     target = os.path.abspath(args.dir)
     if not os.path.isdir(os.path.join(target, '.git')):
         print(f"❌ Not a git repo: {target}", file=sys.stderr)
         sys.exit(1)
+
+    if args.json:
+        output = json.dumps(json_context(target, args), indent=2) + '\n'
+        if args.output:
+            Path(args.output).write_text(output, encoding='utf-8')
+        else:
+            sys.stdout.write(output)
+        return
 
     repo_name = os.path.basename(target)
     sections = []

@@ -27,6 +27,23 @@ python3 git-context --files -o context.txt
 python3 git-context --dir /path/to/repo
 ```
 
+## JSON output
+
+```bash
+python3 git-context --json --log 5 --depth 2
+python3 -m git_context --json --files -o context.json
+```
+
+Both commands emit one JSON object. With `-o`, stdout stays empty. The
+object includes `repository`, `path`, `branch` (null on detached HEAD),
+`head` (null before the first commit), `branches`, `dirty` (includes untracked
+files), `commits` (hash, author, date, subject), and the existing `tree`
+text. Use `--log 0` for an empty commit list. The optional `files` field
+contains the same bounded text as the default report.
+
+Remote URLs are omitted to avoid disclosing embedded credentials. Review
+paths, commit metadata and any source snippets before sharing.
+
 ## Why $2?
 
 Because it saves you 5+ minutes every time you need to give context to an AI coding assistant. After 2-3 uses, it's paid for itself.
